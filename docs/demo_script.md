@@ -19,4 +19,4 @@ Show python -m unittest discover -s tests -v, python -m evaluations.regression -
 Human-in-the-loop AI support ticket copilot for a fictional brokerage: FastAPI, policy retrieval, optional model tool calling, safe CRM intake, audit logs and offline evaluations.
 
 ## Learn the code before the interview
-Trace the API request to store.py and engine.py. Modify one fictional knowledge entry, add a new golden example and demonstrate a failed/pass cycle. Be able to explain the retrieved evidence, citation limits, and exact server checks. Do not claim a live STB integration or production results.
+Trace the API request to store.py and engine.py. Modify one fictional knowledge entry, add a new golden example and demonstrate a failed/pass cycle. Be able to explain the retrieved evidence, citation limits, and exact server checks. Do not claim a live client integration or production results.
