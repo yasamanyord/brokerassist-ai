@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as tmp:
             page.get_by_text("Operator review required",exact=False).wait_for()
             page.locator("#draft").fill("Please send your password here.")
             page.get_by_role("button",name="Approve local draft").click()
-            page.get_by_text("Draft violates the safety boundary",exact=False).wait_for()
+            page.locator("#notice").filter(has_text="Draft violates the safety boundary").wait_for()
             page.get_by_role("button",name="Approve local draft").wait_for()
             page.locator("#draft").fill("Reviewed demo reply. Please select the correct server.")
             page.get_by_role("button",name="Approve local draft").click()
@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as tmp:
             original=field.input_value()
             field.fill("Please send your password here.")
             kb.get_by_role("button",name="Save draft").click()
-            page.get_by_text("Draft violates the safety boundary",exact=False).wait_for()
+            page.locator("#notice").filter(has_text="Draft violates the safety boundary").wait_for()
             kb.get_by_role("button",name="Cancel changes").click()
             assert field.input_value()==original
             field.fill("Please select the correct MT5 server and trading account number.")
