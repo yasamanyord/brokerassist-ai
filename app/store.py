@@ -4,9 +4,9 @@ import json, os, sqlite3, uuid, hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 from contextlib import contextmanager
-from . import engine, pilot
+from . import engine, pilot, knowledge
 from .engine import ROOT, redact, analyze
-from .guardrails import VERSION as GUARDRAIL_VERSION, unsafe_draft_reasons
+from .guardrails import VERSION as GUARDRAIL_VERSION, unsafe_draft_reasons, risk_signals
 
 def now(): return datetime.now(timezone.utc).isoformat(timespec="seconds")
 def db_path(): return Path(os.getenv("BROKERASSIST_DB", str(ROOT/"runtime"/"brokerassist.db")))
@@ -41,6 +41,11 @@ def initialize():
         );
         CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS provider_usage (day TEXT PRIMARY KEY, calls INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS knowledge_draft_edits (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, policy_id TEXT NOT NULL, base_revision TEXT NOT NULL,
+          reply TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS knowledge_draft_lookup ON knowledge_draft_edits(base_revision,policy_id,id);
         """)
         c.execute("BEGIN IMMEDIATE")
         metadata=dict(c.execute("SELECT key,value FROM metadata").fetchall())
@@ -48,7 +53,7 @@ def initialize():
         existing=metadata.get("deployment")
         if existing and existing!=owner:
             raise RuntimeError("Database belongs to a different deployment; use a dedicated database")
-        if pilot.enabled() and not existing and (metadata or c.execute("SELECT 1 FROM tickets LIMIT 1").fetchone() or c.execute("SELECT 1 FROM audit LIMIT 1").fetchone()):
+        if pilot.enabled() and not existing and (metadata or c.execute("SELECT 1 FROM tickets LIMIT 1").fetchone() or c.execute("SELECT 1 FROM audit LIMIT 1").fetchone() or c.execute("SELECT 1 FROM knowledge_draft_edits LIMIT 1").fetchone()):
             raise RuntimeError("Pilot cannot adopt an existing unbound database")
         c.execute("INSERT OR IGNORE INTO metadata VALUES('deployment',?)",(owner,))
         for table,column,definition in (("tickets","event_digest","TEXT"),("tickets","analysis_revision","INTEGER NOT NULL DEFAULT 0"),("audit","actor","TEXT NOT NULL DEFAULT 'legacy-demo'")):
@@ -59,6 +64,50 @@ def initialize():
                 c.execute("INSERT OR IGNORE INTO tickets(id,customer,channel,subject,message,created_at,verified,transaction_ref) VALUES(?,?,?,?,?,?,?,?)",
                     (t["id"],t["customer"],t["channel"],t["subject"],t["message"],t["created_at"],int(t.get("verified",False)),t.get("transaction_ref")))
             c.execute("INSERT OR IGNORE INTO metadata VALUES('seeded','1')")
+
+def _knowledge_snapshot(c):
+    """Apply only edits belonging to the currently approved base corpus."""
+    base=engine.KNOWLEDGE_REVISION
+    rows=c.execute("""SELECT e.* FROM knowledge_draft_edits e
+        JOIN (SELECT policy_id,MAX(id) AS latest FROM knowledge_draft_edits
+              WHERE base_revision=? GROUP BY policy_id) latest ON e.id=latest.latest""",(base,)).fetchall()
+    edits={r["policy_id"]:dict(r) for r in rows}
+    policies=[{**p,"reply":edits[p["id"]]["reply"]} if p["id"] in edits else dict(p) for p in engine.POLICIES]
+    revision=knowledge.fingerprint({"base":base,"edits":sorted((key,r["id"],r["reply"]) for key,r in edits.items())}) if edits else base
+    return policies,revision,edits
+
+def knowledge_snapshot():
+    with connect() as c:return _knowledge_snapshot(c)
+
+def _draft_view(p,edits):
+    row=edits.get(p["id"])
+    token=knowledge.fingerprint([engine.KNOWLEDGE_REVISION,p["id"],row["id"] if row else 0])
+    return {**p,"draft_revision":token,"draft_edited_by":row["actor"] if row else None,
+            "draft_edited_at":row["created_at"] if row else None}
+
+def knowledge_records():
+    policies,_,edits=knowledge_snapshot()
+    return [_draft_view(p,edits) for p in policies]
+
+def edit_knowledge_draft(policy_id,reply,expected_revision,actor="local-demo"):
+    """Append an authorized template revision without altering policy or routing."""
+    reply=reply.strip()
+    if not reply or len(reply)>3000:raise ValueError("Draft must contain 1–3000 characters")
+    if unsafe_draft_reasons(reply) or engine.INJECTION.search(reply) or any(r["code"]=="prompt_injection" for r in risk_signals(reply)):
+        raise ValueError("Draft violates the safety boundary")
+    if redact(reply)!=reply:raise ValueError("Remove personal information or secrets before saving the draft")
+    with connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        policies,_,edits=_knowledge_snapshot(c)
+        p=next((p for p in policies if p["id"]==policy_id),None)
+        if p is None:raise KeyError(policy_id)
+        view=_draft_view(p,edits)
+        if expected_revision!=view["draft_revision"]:raise ValueError("Draft changed; reopen the Knowledge Base before saving")
+        if reply==p["reply"]:return view
+        c.execute("INSERT INTO knowledge_draft_edits(policy_id,base_revision,reply,actor,created_at) VALUES(?,?,?,?,?)",
+                  (policy_id,engine.KNOWLEDGE_REVISION,reply,actor,now()))
+        policies,_,edits=_knowledge_snapshot(c)
+        return _draft_view(next(p for p in policies if p["id"]==policy_id),edits)
 
 def deserialize(row):
     if row is None: return None
@@ -93,7 +142,8 @@ def record_analysis(ticket_id, result, actor="local-demo", expected_revision=Non
         row=c.execute("SELECT status,analysis_revision FROM tickets WHERE id=?",(ticket_id,)).fetchone()
         if not row: raise KeyError(ticket_id)
         if row["status"] in ("Approved","Escalated"): raise ValueError("Ticket already finalized")
-        if pilot.enabled() and expected_revision!=row["analysis_revision"]: raise ValueError("Ticket changed; refresh and re-analyze")
+        if (pilot.enabled() or expected_revision is not None) and expected_revision!=row["analysis_revision"]: raise ValueError("Ticket changed; refresh and re-analyze")
+        if result.get("knowledge_revision")!=_knowledge_snapshot(c)[1]:raise ValueError("Knowledge changed; re-analyze before saving")
         c.execute("UPDATE tickets SET analysis=?,status='In review',analysis_revision=analysis_revision+1 WHERE id=?",(json.dumps(result),ticket_id))
         audit(c,ticket_id,"analyzed",result["category"]+" • "+result["decision"]+" • "+result["mode"],actor)
     return get(ticket_id)
@@ -106,16 +156,17 @@ def decide(ticket_id,action,reply=None,actor="local-demo",expected_revision=None
         if not row: raise KeyError(ticket_id)
         if row["status"] != "In review" or not row["analysis"]:
             denial="Analyze an open ticket before taking action"
-        elif pilot.enabled() and expected_revision!=row["analysis_revision"]:
+        elif (pilot.enabled() or expected_revision is not None) and expected_revision!=row["analysis_revision"]:
             denial="Analysis changed; refresh before recording a decision"
         elif action=="approve":
-            current=analyze(row,allow_llm=False)
+            policies,revision,_=_knowledge_snapshot(c)
+            current=analyze(row,allow_llm=False,policies=policies,knowledge_revision=revision)
             if row["analysis"]["mandatory_escalation"] or current["mandatory_escalation"]:
                 denial="Specialist escalation required; approval blocked"
             elif row["analysis"].get("guardrail_version") != GUARDRAIL_VERSION:
                 denial="Analysis is outdated; re-analyze using the current safety rules"
-            elif pilot.enabled() and row["analysis"].get("knowledge_revision")!=engine.KNOWLEDGE_REVISION:
-                denial="Client knowledge changed; re-analyze before approval"
+            elif row["analysis"].get("knowledge_revision")!=revision:
+                denial="Knowledge changed; re-analyze before approval"
             else:
                 final=(row["analysis"]["draft"] if reply is None else reply).strip()
                 if not final: denial="Response cannot be empty"
@@ -153,4 +204,4 @@ def ops():
         return {"utc_day":now()[:10],"provider_calls":row["calls"] if row else 0,
                 "daily_call_limit":int(os.getenv("BROKERASSIST_DAILY_PROVIDER_CALLS","0")),
                 "blocked_decisions":c.execute("SELECT COUNT(*) FROM audit WHERE action='decision_blocked'").fetchone()[0],
-                "knowledge_revision":engine.KNOWLEDGE_REVISION}
+                "knowledge_revision":_knowledge_snapshot(c)[1]}

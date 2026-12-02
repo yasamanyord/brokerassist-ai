@@ -35,3 +35,10 @@ class HostedTests(unittest.TestCase):
             with self.assertRaises(RuntimeError): hosted.configuration()
         with patch.dict(os.environ,{"BROKERASSIST_DEMO_PASSWORD":"weak"}):
             with self.assertRaises(RuntimeError):hosted.configuration()
+
+
+    def test_shared_hosted_reviewer_cannot_edit_knowledge(self):
+        p=self.client.get("/api/knowledge",auth=self.auth).json()[0]
+        self.assertFalse(p["draft_editable"])
+        response=self.client.put("/api/knowledge/"+p["id"]+"/draft",auth=self.auth,json={"reply":"Please select your MT5 server.","expected_revision":p["draft_revision"]})
+        self.assertEqual(response.status_code,403)

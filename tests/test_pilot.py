@@ -235,3 +235,33 @@ class PilotTests(unittest.TestCase):
             self.assertEqual(c.post("/api/tickets",headers=self.operator,json={**DATA,"message":"  "}).status_code,422)
             self.assertEqual(self.event(c,{**DATA,"event_id":"   "}).status_code,422)
             self.assertEqual(store.tickets(),[])
+
+
+    def test_knowledge_editor_requires_admin_and_records_actor(self):
+        with TestClient(app) as c:
+            endpoint="/api/knowledge/KB-001/draft"
+            record=next(p for p in c.get("/api/knowledge",headers=self.admin).json() if p["id"]=="KB-001")
+            self.assertTrue(record["draft_editable"])
+            body={"reply":"Please choose the correct MT5 server.","expected_revision":record["draft_revision"]}
+            self.assertEqual(c.put(endpoint,json=body).status_code,401)
+            for identity in (self.operator,self.viewer):
+                self.assertFalse(c.get("/api/knowledge",headers=identity).json()[0]["draft_editable"])
+                self.assertEqual(c.put(endpoint,json=body,headers=identity).status_code,403)
+            r=c.put(endpoint,json=body,headers=self.admin)
+            self.assertEqual(r.status_code,200,r.text)
+            self.assertEqual(r.json()["draft_edited_by"],"alice")
+            self.assertEqual(self.analyzed(c)["analysis"]["draft"],body["reply"])
+
+    def test_new_approved_corpus_does_not_inherit_prior_edits(self):
+        with TestClient(app) as c:
+            endpoint="/api/knowledge/KB-001/draft"
+            record=next(p for p in c.get("/api/knowledge",headers=self.admin).json() if p["id"]=="KB-001")
+            body={"reply":"Please choose the correct MT5 server.","expected_revision":record["draft_revision"]}
+            self.assertEqual(c.put(endpoint,json=body,headers=self.admin).status_code,200)
+        self.doc["version"]="test-2"
+        self.knowledge.write_text(json.dumps(self.doc))
+        with TestClient(app) as c:
+            record=next(p for p in c.get("/api/knowledge",headers=self.admin).json() if p["id"]=="KB-001")
+            self.assertNotEqual(record["reply"],body["reply"])
+            self.assertIsNone(record["draft_edited_by"])
+            self.assertEqual(c.put(endpoint,json=body,headers=self.admin).status_code,409)

@@ -58,7 +58,20 @@ async function showView(view){
  $('breadcrumb').textContent={inbox:'Ticket inbox',knowledge:'Knowledge base',analytics:'Operations'}[view];
  if(view==='knowledge'){
   const policies=await api('/knowledge');
-  $('policy-list').innerHTML=policies.map(p=>'<div class="policy-card"><div class="eyebrow">'+esc(p.id)+' · '+esc(p.category)+'</div><h2>'+esc(p.title)+'</h2><p>'+esc(p.policy)+'</p><details class="source"><summary>Approved draft</summary><p>'+esc(p.reply)+'</p></details></div>').join('');
+  $('policy-list').innerHTML=policies.map(p=>'<div class="policy-card" data-policy-id="'+esc(p.id)+'"><div class="eyebrow">'+esc(p.id)+' · '+esc(p.category)+'</div><h2>'+esc(p.title)+'</h2><p>'+esc(p.policy)+'</p><details class="source"><summary>Approved draft</summary>'+
+    (p.draft_editable?'<form class="knowledge-draft-form"><label>Approved response template<textarea aria-label="Approved draft for '+esc(p.id)+'" required maxlength="3000" rows="6">'+esc(p.reply)+'</textarea></label><small class="muted">Edit wording to match the policy above. Changes apply to new analyses; human approval is still required.</small><div class="actions"><button type="submit" class="primary" disabled>Save draft</button><button type="button" class="secondary" disabled>Cancel changes</button></div><p class="muted draft-revision-note"></p></form>':'<p>'+esc(p.reply)+'</p><small class="muted">Read-only template</small>')+'</details></div>').join('');
+  for(const p of policies.filter(item=>item.draft_editable)){
+   const card=document.querySelector('[data-policy-id="'+p.id+'"]'),form=card.querySelector('form');
+   const field=form.querySelector('textarea'),save=form.querySelector('[type=submit]'),cancel=form.querySelector('[type=button]'),note=form.querySelector('.draft-revision-note');
+   let saved=p.reply,revision=p.draft_revision,busy=false;
+   const updateNote=record=>{note.textContent=record.draft_edited_at?'Last saved by '+record.draft_edited_by+' · '+new Date(record.draft_edited_at).toLocaleString():'Original approved template'};
+   const updateButtons=()=>{const dirty=field.value.trim()!==saved;save.disabled=busy||!dirty||!field.value.trim();cancel.disabled=busy||!dirty;field.readOnly=busy};
+   updateNote(p);field.oninput=updateButtons;cancel.onclick=()=>{field.value=saved;updateButtons()};
+   form.onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;updateButtons();
+    try{const result=await api('/knowledge/'+encodeURIComponent(p.id)+'/draft',{method:'PUT',body:JSON.stringify({reply:field.value,expected_revision:revision})});saved=result.reply;revision=result.draft_revision;field.value=saved;updateNote(result);notice('Approved draft saved. Re-analyze open tickets to use the update.')}
+    catch(err){notice(err.message,true)}finally{busy=false;updateButtons()}
+   };
+  }
  }
  if(view==='analytics')await refresh();
 }

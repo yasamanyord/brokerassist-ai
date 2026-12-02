@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, ConfigDict
 from starlette.concurrency import run_in_threadpool
 from . import store, hosted, pilot, engine
-from .engine import analyze, POLICIES, ROOT
+from .engine import analyze, ROOT
 
 @asynccontextmanager
 async def lifespan(app):
@@ -42,6 +42,10 @@ class Intake(BaseModel):
     message: str = Field(min_length=1,max_length=5000)
 class Webhook(Intake):
     event_id: str = Field(min_length=1,max_length=160)
+class KnowledgeDraftEdit(BaseModel):
+    model_config=ConfigDict(extra="forbid",str_strip_whitespace=True)
+    reply: str = Field(min_length=1,max_length=3000)
+    expected_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
 class Decision(BaseModel):
     action: Literal["approve","escalate"]
     reply: str | None = Field(default=None,max_length=3000)
@@ -74,8 +78,26 @@ def list_tickets(): return store.tickets()
 @app.get("/api/metrics")
 def metrics(): return store.metrics()
 
+def can_edit_knowledge(request):
+    if hosted.enabled():return False
+    if pilot.enabled():return getattr(request.state,"identity",{}).get("role")=="admin"
+    return True
+
 @app.get("/api/knowledge")
-def knowledge(): return POLICIES
+def knowledge(request:Request):
+    editable=can_edit_knowledge(request)
+    return [{**p,"draft_editable":editable} for p in store.knowledge_records()]
+
+@app.put("/api/knowledge/{policy_id}/draft")
+def update_knowledge_draft(policy_id:str,payload:KnowledgeDraftEdit,request:Request):
+    if not can_edit_knowledge(request):raise HTTPException(403,"Knowledge editing requires an authorized local user or pilot admin")
+    if request.headers.get("content-type","").split(";")[0].strip().lower()!="application/json":
+        raise HTTPException(415,"JSON request required")
+    try:
+        p=store.edit_knowledge_draft(policy_id,payload.reply,payload.expected_revision,actor=actor(request))
+    except KeyError:raise HTTPException(404,"Policy not found") from None
+    except ValueError as e:raise HTTPException(409,str(e)) from None
+    return {**p,"draft_editable":True}
 
 @app.get("/api/tickets/{ticket_id}")
 def ticket(ticket_id:str): return required_ticket(ticket_id)
@@ -122,7 +144,9 @@ async def signed_webhook(request:Request):
 def process(ticket_id:str,request:Request):
     ticket=required_ticket(ticket_id)
     if ticket["status"] in ("Approved","Escalated"): raise HTTPException(409,"Ticket already finalized")
-    try: return store.record_analysis(ticket_id, analyze(ticket),actor=actor(request),expected_revision=ticket["analysis_revision"])
+    try:
+        policies,revision,_=store.knowledge_snapshot()
+        return store.record_analysis(ticket_id, analyze(ticket,policies=policies,knowledge_revision=revision),actor=actor(request),expected_revision=ticket["analysis_revision"])
     except ValueError as e: raise HTTPException(409,str(e))
 
 @app.post("/api/tickets/{ticket_id}/decision")

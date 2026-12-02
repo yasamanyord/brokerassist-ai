@@ -25,6 +25,8 @@ Use independent strong passwords (20–256 characters) stored in the client's pa
 
 Complete all 12 policy slots in the template with approved client material, stable IDs/categories, retrieval keywords, policy text and safe draft. Do not copy the fictional policies into a live deployment. Set the actual client ID, policy version, approving owner's name and approval date; set approved to true **only after** client authorization. Update the knowledge version, rerun client evals and restart after edits. Existing drafts with stale policy fingerprints cannot be approved until re-analyzed. The approval fields are administrative workflow metadata, not a cryptographic signature.
 
+Pilot administrators authorized by the client policy owner can edit **Approved draft** text within the Knowledge Base, using Save draft. Wording changes are stored as append-only revisions in the dedicated database with actor/time and base corpus fingerprint. Operators and viewers can read but cannot edit. Re-analyze open tickets before approval after any change. Finalized tickets remain unchanged. Underlying policy, categories and authorization rules are not editable in this interface. A new approved corpus supersedes prior database overrides; review them before carrying them forward. Back up the database, and run independent client acceptance checks for any wording change. Do not enter private customer details, credentials, or unsupported promises into reusable templates.
+
 Create a private environment file, or inject values via your secret manager:
 
 ```dotenv

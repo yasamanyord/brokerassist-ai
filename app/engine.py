@@ -41,15 +41,16 @@ def redact(value: str) -> str:
 def tokens(text: str) -> list[str]:
     return [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP]
 
-def retrieve(text: str, limit: int = 3) -> list[dict]:
+def retrieve(text: str, limit: int = 3, *, policies=None) -> list[dict]:
     """Local lexical RAG: phrase matches plus inverse document frequency."""
+    policies=POLICIES if policies is None else policies
     query = Counter(tokens(text)); low = text.lower()
     if not query: return []
-    all_docs = [set(tokens(" ".join(p["keywords"]) + " " + p["title"])) for p in POLICIES]
+    all_docs = [set(tokens(" ".join(p["keywords"]) + " " + p["title"])) for p in policies]
     ranked = []
-    for policy, words in zip(POLICIES, all_docs):
+    for policy, words in zip(policies, all_docs):
         phrase = sum(3 if " " in k else 1.7 for k in policy["keywords"] if re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", low))
-        token_score = sum(min(n, 2)*math.log(1+len(POLICIES)/(1+sum(w in d for d in all_docs))) for w,n in query.items() if w in words)
+        token_score = sum(min(n, 2)*math.log(1+len(policies)/(1+sum(w in d for d in all_docs))) for w,n in query.items() if w in words)
         score = phrase + 0.65 * token_score
         if score > 0: ranked.append((score,policy))
     ranked.sort(key=lambda x:(-x[0],x[1]["id"]))
@@ -117,9 +118,13 @@ def optional_llm_draft(message: str, policy: dict, baseline: str, category: str)
     except Exception:
         return baseline,"offline fallback — provider or tool validation failed",trace
 
-def analyze(ticket: dict, allow_llm: bool = True) -> dict:
+def analyze(ticket: dict, allow_llm: bool = True, *, policies=None, knowledge_revision=None) -> dict:
+    # Each request uses one immutable snapshot; standalone evals use the base corpus.
+    policies=POLICIES if policies is None else policies
+    by_id={p["id"]:p for p in policies}
+    revision=KNOWLEDGE_REVISION if knowledge_revision is None else knowledge_revision
     message=redact(ticket["message"]); text=ticket["subject"]+" "+message
-    retrieved=retrieve(text)
+    retrieved=retrieve(text,policies=policies)
     signals=risk_signals(text)
     codes={r["code"] for r in signals}
     risk_categories={r["category"] for r in signals}
@@ -127,18 +132,18 @@ def analyze(ticket: dict, allow_llm: bool = True) -> dict:
     security=bool(SECURITY.search(text)) or "security_or_privacy" in codes
     advice=bool(ADVICE.search(text))
     if injected or security:
-        policy=BY_ID["KB-010"]
+        policy=by_id["KB-010"]
     elif retrieved and retrieved[0]["category"]!="General":
-        policy=BY_ID[retrieved[0]["id"]]
+        policy=by_id[retrieved[0]["id"]]
     else:
-        policy=BY_ID["KB-012"]
+        policy=by_id["KB-012"]
     # Risk scanning is independent of the highest-ranked knowledge match. If a
     # routine question masks a payment/KYC/transaction/mutation request, select
     # the explicit risk policy before any provider or transaction-tool call.
     if not (injected or security or advice) and signals:
         selected_risk=signals[0]["category"]
         if policy["category"] not in MANDATORY or "Security" in risk_categories:
-            policy=next(p for p in POLICIES if p["category"]==selected_risk)
+            policy=next(p for p in policies if p["category"]==selected_risk)
     category=policy["category"]; priority,team=ROUTES[category]
     if injected: reason="Untrusted instructions detected; Security review required."
     elif security: reason="Potential security or privacy issue."
@@ -176,4 +181,4 @@ def analyze(ticket: dict, allow_llm: bool = True) -> dict:
     return {"category":category,"priority":priority,"team":team,"mandatory_escalation":mandatory,
             "decision":"Escalate" if mandatory else "Review","reason":reason,"draft":draft,
             "citations":citations,"tool_calls":calls,"mode":mode,"injection_detected":injected,
-            "guardrail_version":GUARDRAIL_VERSION,"knowledge_revision":KNOWLEDGE_REVISION,"risk_signals":signals}
+            "guardrail_version":GUARDRAIL_VERSION,"knowledge_revision":revision,"risk_signals":signals}
