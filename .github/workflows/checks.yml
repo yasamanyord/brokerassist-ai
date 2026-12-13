@@ -73,10 +73,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose up --build --detach
+      - run: docker compose up --build --detach --wait --wait-timeout 90
       - name: Verify the packaged offline workspace
         run: |
-          curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8000/api/health
           python - <<'PYTHON'
           import json
           from urllib.request import urlopen
