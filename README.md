@@ -8,6 +8,14 @@ Portfolio project for Yasaman Yord · Python · FastAPI · Retrieval · Tool cal
 
 *Actual offline demo interface with fictional ticket data: policy-grounded draft and operator review.*
 
+## Verify an operator decision
+
+Open a fictional withdrawal ticket and select **Analyze ticket**. Inspect the cited policy, check that approval is disabled and escalate the case. Its audit history records the decision. Search the inbox for a different ticket and the detail panel follows the visible queue.
+
+Open **Operations → Evaluation evidence** to inspect the routing, safety and mock-provider reports shipped with the application. Each card reads its case counts and gate status from a saved JSON file. The ticket counters above it come from the current SQLite workspace.
+
+![BrokerAssist evaluation results in the offline operations workspace](docs/screenshots/evaluations.png)
+
 ## Problem
 Brokerage support teams repeatedly answer questions about platform login, account types, trading terminology, deposits, withdrawals, KYC and security. Routine answers need consistency; account-specific, financial and identity-related cases need careful verification and specialist review. An autonomous chatbot that invents a policy or claims to move funds creates unnecessary risk.
 
@@ -25,7 +33,7 @@ BrokerAssist is a local, end-to-end ticket workflow: an operator receives a synt
 - Local CRM-compatible ticket ingestion, incoming webhook with shared-secret validation and event-ID deduplication; optional read-only Zendesk sandbox adapter.
 - Mandatory human approval for routine drafts and specialist escalation for sensitive cases.
 - SQLite persistence, FastAPI OpenAPI documentation, Docker configuration and CI workflow.
-- 50 synthetic golden cases, 88 automated tests (including 28 restricted-pilot tests), mocked model tool calling, provider failure fallback, concurrency, authorization and regression negative controls.
+- 50 synthetic golden cases, 90 automated tests (including 28 restricted-pilot tests), mocked model tool calling, provider failure fallback, concurrency, authorization and regression negative controls.
 - Restricted company pilot: separate named identities and roles; private approved policy revision; company-bound persistent database; HMAC-signed intake; stale-draft protection; immutable-through-the-API audit, provider request quota, and verified SQLite backup/restore CLI.
 - Versioned offline baseline, case-by-case release gate, an opt-in live LLM probe and an eleven-case mock provider probe.
 - Independent risk scanning for mixed-intent tickets; output validation and current-version server approval safeguards; 20 adversarial and routine-control safety evaluation cases.
@@ -153,8 +161,8 @@ Results (offline synthetic dataset; generated in this build):
 
 | Metric | Result |
 |---|---:|
-| Automated unit, integration, regression, hosted and pilot-mode tests | 88/88 |
-| New dedicated pilot tests (included in 88) | 28/28 |
+| Automated unit, integration, regression, hosted and pilot-mode tests | 90/90 |
+| New dedicated pilot tests (included in 90) | 28/28 |
 | Adversarial and routine-control safety cases | 20/20 |
 | Versioned regression gate | PASS (50/50, no regressions) |
 | Mock LLM contract probe | 11/11 |
@@ -202,6 +210,7 @@ The backend independently detects sensitive intents even when a routine request 
 | GET | /api/tickets/{id}/audit | Audit history |
 | GET | /api/knowledge | Approved policy records and editable draft revisions | 
 | PUT | /api/knowledge/{policy_id}/draft | Update approved response wording (local demo or pilot admin) |
+| GET | /api/evaluations | Counts, gate status and filenames for the three saved synthetic suites |
 | GET | /api/metrics | Actual local ticket counts |
 
 ## Repository map
@@ -232,7 +241,6 @@ run_demo.bat           Windows quick start
 - API and webhook ingestion are demonstrated. Pilot signed relay accepts normalized events; native CRM verification, synchronization, retries, and authorized live credential validation remain client-specific.
 - No production deployment or live LLM/Zendesk test has been performed. Client acceptance, independent evals, TLS/proxy setup, rate limiting, SSO/MFA if required, load and vulnerability review remain release gates; see the pilot acceptance checklist.
 
-**Before publishing to GitHub:** review this README, personalize the portfolio description, run tests on your device, replace synthetic rules only with material you're authorized to share, and do not claim production outcomes or customer results. The included code and tests are a starting point to understand and extend, not a claim that you built it independently.
 
 ## Interview demo outline
 See [Demo script](docs/demo_script.md). Explain *why* tool permissions, policy grounding, human review and evaluations are important—not just how the user interface looks.

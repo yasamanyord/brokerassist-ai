@@ -26,3 +26,7 @@ Policy records contain ID, title, category, keywords, policy text, and template.
 
 ## Production architecture evolution
 Secure API gateway and auth -> validated webhook -> queue -> analysis worker -> managed database -> review UI -> permissioned CRM write-back only after human approval. Add tracing, alerting, retries, versioned knowledge, independent holdout evals, role-based access, secure credentials and tenant isolation.
+
+### Evaluation evidence in Operations
+
+The API reads three named JSON snapshots from the evaluations directory. Each suite is parsed independently. An unreadable or inconsistent report appears as unavailable. A failed gate stays visible even when every individual case passed. The endpoint returns counts, status and source filenames. Ticket activity continues to come from SQLite.

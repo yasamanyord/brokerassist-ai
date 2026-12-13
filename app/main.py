@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, ValidationError, ConfigDict
 from starlette.concurrency import run_in_threadpool
 from . import store, hosted, pilot, engine
 from .engine import analyze, ROOT
+from .evidence import evaluation_summary
 
 @asynccontextmanager
 async def lifespan(app):
@@ -71,6 +72,10 @@ def session(request:Request):
 
 @app.get("/api/ops")
 def ops(): return store.ops()
+
+@app.get("/api/evaluations")
+def evaluations():
+    return evaluation_summary(ROOT / "evaluations")
 
 @app.get("/api/tickets")
 def list_tickets(): return store.tickets()

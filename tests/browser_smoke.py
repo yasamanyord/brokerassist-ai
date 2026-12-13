@@ -35,6 +35,12 @@ with tempfile.TemporaryDirectory() as tmp:
             page.locator("#draft").fill("Reviewed demo reply. Please select the correct server.")
             page.get_by_role("button",name="Approve local draft").click()
             page.get_by_text("Finalized locally: Approved",exact=False).wait_for()
+            page.locator("#search").fill("no matching synthetic subject 999")
+            page.get_by_text("No matching tickets.",exact=True).wait_for()
+            page.get_by_text("Select a ticket to get started.",exact=True).wait_for()
+            page.locator("#search").fill("BA-1041")
+            page.locator("#detail").get_by_text("BA-1041",exact=False).first.wait_for()
+            page.locator("#search").fill("")
             page.get_by_role("button",name="Knowledge base").click()
             page.get_by_role("heading",name="MT5 sign-in troubleshooting").wait_for()
             kb=page.locator('[data-policy-id="KB-001"]')
@@ -56,6 +62,14 @@ with tempfile.TemporaryDirectory() as tmp:
             assert kb.get_by_role("textbox",name="Approved draft for KB-001").input_value()=="Please select the correct MT5 server and trading account number."
             page.get_by_role("button",name="Operations").click()
             page.get_by_role("heading",name="Ticket distribution").wait_for()
+            page.get_by_role("heading",name="Routing and retrieval").wait_for()
+            assert page.locator("#evaluation-suites article").count()==3
+            if os.environ.get("EVALUATION_SCREENSHOT"):
+                page.locator("#notice").wait_for(state="hidden")
+                page.screenshot(path=os.environ["EVALUATION_SCREENSHOT"])
+            page.set_viewport_size({"width":390,"height":844})
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            page.set_viewport_size({"width":1440,"height":1080})
             page.get_by_role("button",name="Ticket inbox").click()
             page.get_by_role("button",name="New ticket").click()
             page.locator('input[name="subject"]').fill("Synthetic security case")

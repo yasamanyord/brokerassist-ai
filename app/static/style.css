@@ -2,3 +2,14 @@
 
 /* Approved template editor */
 .knowledge-draft-form{display:grid;gap:10px;margin-top:12px}.knowledge-draft-form label{display:grid;gap:7px;font-size:12px;font-weight:650;color:var(--sub)}.knowledge-draft-form textarea{width:100%;min-width:0;min-height:130px;padding:10px;border:1px solid var(--line);border-radius:8px;resize:vertical;font:inherit;font-weight:400;font-size:13px;line-height:1.55;color:var(--ink);background:var(--canvas)}.knowledge-draft-form .actions{flex-wrap:wrap;margin:0}.knowledge-draft-form .draft-revision-note{font-size:11px;margin:0;overflow-wrap:anywhere}
+
+.evaluation-panel{margin:18px 0;background:#fff;border:1px solid var(--line);border-radius:10px;padding:20px}
+.evaluation-panel h2{margin:0;font-size:20px}
+.evaluation-panel p{font-size:13px;color:var(--sub)}
+#evaluation-suites{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
+#evaluation-suites article{display:grid;justify-items:start;gap:8px;padding:16px;background:#f7fafb;border:1px solid var(--line);border-radius:8px}
+#evaluation-suites h3{margin:0;font-size:14px}
+#evaluation-suites strong{font-size:21px}
+#evaluation-suites a{font-size:13px;color:#245e72}
+.suite-status{font-size:10px;font-weight:700;letter-spacing:.08em;padding:3px 7px;border-radius:4px}
+.suite-pass{background:#d9f3e7;color:#195a40}.suite-attention{background:#fff0d4;color:#744810}
