@@ -59,6 +59,35 @@ jobs:
       - run: python -m pip install -r requirements.txt playwright
       - run: python -m playwright install --with-deps chromium
       - name: Exercise the actual operator interface
+        env:
+          EVALUATION_SCREENSHOT: ${{ runner.temp }}/evaluations.png
         run: python tests/browser_smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: operations-browser-preview
+          path: ${{ runner.temp }}/evaluations.png
       - name: Exercise restricted company pilot UI
         run: python tests/browser_pilot_smoke.py
+  container-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --detach --wait --wait-timeout 90
+      - name: Verify the packaged offline workspace
+        run: |
+          python - <<'PYTHON'
+          import json
+          from urllib.request import urlopen
+
+          def read(path):
+              with urlopen("http://127.0.0.1:8000/api/" + path, timeout=5) as response:
+                  return json.load(response)
+
+          assert read("health")["mode"] == "offline"
+          assert len(read("tickets")) == 8
+          suites = read("evaluations")["suites"]
+          assert len(suites) == 3 and all(s["status"] == "PASS" for s in suites)
+          PYTHON
+      - if: always()
+        run: docker compose logs && docker compose down --volumes

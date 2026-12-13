@@ -22,9 +22,15 @@ async function refresh(keep=true){
 }
 function renderList(){
  const visible=tickets.filter(t=>(filter==='All'||t.status===filter)&&(!query||(t.id+' '+t.customer+' '+t.subject+' '+t.message).toLowerCase().includes(query)));
+ const previous=selected;
+ if(!visible.some(t=>t.id===selected))selected=visible[0]?.id??null;
  $('ticket-count').textContent=visible.length;
  $('ticket-list').innerHTML=visible.length?visible.map(t=>'<button class="ticket-row '+(t.id===selected?'selected':'')+'" data-ticket="'+esc(t.id)+'"><div class="ticket-meta"><span>'+esc(t.id)+' · '+esc(t.channel)+'</span>'+statusBadge(t.status)+'</div><b>'+esc(t.subject)+'</b><p>'+esc(t.customer)+' · '+esc(t.message)+'</p></button>').join(''):'<div class="empty-state">No matching tickets.</div>';
  document.querySelectorAll('[data-ticket]').forEach(btn=>btn.onclick=()=>{selected=btn.dataset.ticket;renderList();renderDetail().catch(e=>notice(e.message,true));});
+ return previous!==selected;
+}
+function applyQueueFilter(){
+ if(renderList())renderDetail().catch(error=>notice(error.message,true));
 }
 function analysisHTML(t){
  const a=t.analysis,closed=['Approved','Escalated'].includes(t.status),readOnly=session.role==='viewer';
@@ -73,11 +79,35 @@ async function showView(view){
    };
   }
  }
- if(view==='analytics')await refresh();
+ if(view==='analytics'){
+  await Promise.all([refresh(),renderEvaluations()]);
+ }
+}
+async function renderEvaluations(){
+ const target=$('evaluation-suites');
+ target.textContent='Loading saved results…';
+ try{
+  const {suites}=await api('/evaluations');
+  target.replaceChildren(...suites.map(suite=>{
+   const card=document.createElement('article');
+   const title=document.createElement('h3');
+   title.textContent=suite.name;
+   const result=document.createElement('strong');
+   result.textContent=suite.cases===null?'Unavailable':suite.passed+' / '+suite.cases+' passed';
+   const status=document.createElement('span');
+   status.className='suite-status '+(suite.status==='PASS'?'suite-pass':'suite-attention');
+   status.textContent=suite.status;
+   const link=document.createElement('a');
+   link.href='https://github.com/yasamanyord/brokerassist-ai/blob/main/evaluations/'+encodeURIComponent(suite.source);
+   link.textContent='Inspect report ↗';
+   card.append(status,title,result,link);
+   return card;
+  }));
+ }catch(error){target.textContent='Evaluation evidence unavailable. '+error.message;}
 }
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>showView(b.dataset.view).catch(e=>notice(e.message,true)));
-document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('selected',x===b));renderList()});
-$('search').oninput=e=>{query=e.target.value.toLowerCase();renderList()};
+document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('selected',x===b));applyQueueFilter()});
+$('search').oninput=e=>{query=e.target.value.toLowerCase();applyQueueFilter()};
 $('create-ticket').onclick=()=>$('ticket-dialog').showModal();
 $('close-dialog').onclick=()=>$('ticket-dialog').close();
 $('intake-form').onsubmit=async e=>{
