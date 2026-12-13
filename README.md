@@ -2,6 +2,12 @@
 **A human-in-the-loop support operations copilot with a synthetic demo and restricted company pilot mode**  
 Portfolio project for Yasaman Yord · Python · FastAPI · Retrieval · Tool calling · CRM workflows
 
+## Application screenshot
+
+![BrokerAssist AI ticket analysis and human review workspace](docs/screenshots/ticket-review.png)
+
+*Actual offline demo interface with fictional ticket data: policy-grounded draft and operator review.*
+
 ## Problem
 Brokerage support teams repeatedly answer questions about platform login, account types, trading terminology, deposits, withdrawals, KYC and security. Routine answers need consistency; account-specific, financial and identity-related cases need careful verification and specialist review. An autonomous chatbot that invents a policy or claims to move funds creates unnecessary risk.
 
